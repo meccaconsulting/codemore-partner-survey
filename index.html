@@ -144,7 +144,24 @@ button.primary{background:var(--petrol);color:#fff}
 button:disabled{opacity:.5;cursor:wait}
 .actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .note{font-size:12.5px;color:var(--muted);margin-top:14px}
+.note.bad{color:#fff;background:var(--err);border-radius:6px;padding:12px 16px;font-size:14px;font-weight:600;max-width:620px;margin:14px auto 0}
 .done{display:none;background:var(--tint);border-left:4px solid var(--ok);padding:18px 22px;border-radius:4px;text-align:left;margin-top:20px}
+.done{background:#EAF6EE;border-left:5px solid var(--ok)}
+.done b{color:#1E6B35}
+.sentbar{background:#3FA259;color:#fff;text-align:center;font-weight:600;font-size:14px;padding:9px 14px}
+.sentbar a{color:#fff;margin-left:8px}
+.ok-ov{position:fixed;inset:0;z-index:50;background:rgba(19,43,51,.55);display:grid;place-items:center;padding:16px;animation:fadein .2s ease-out}
+.ok-box{background:#fff;border-radius:10px;max-width:520px;width:100%;padding:34px 30px 26px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3);animation:pop .35s cubic-bezier(.2,1.4,.4,1)}
+.ok-box svg{width:84px;height:84px;display:block;margin:0 auto 14px}
+.ok-box svg circle{fill:#3FA259}
+.ok-box svg path{fill:none;stroke:#fff;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:60;stroke-dashoffset:60;animation:draw .5s .25s ease-out forwards}
+.ok-box h2{color:#1E6B35;font-size:22px;margin:0 0 10px;line-height:1.25}
+.ok-box p{margin:0 0 8px;color:var(--ink)}
+.ok-box .meta{font-size:13px;color:var(--muted);background:var(--tint);border-radius:6px;padding:10px 12px;margin:14px 0 18px}
+.ok-box .actions{margin-top:6px}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+@keyframes fadein{from{opacity:0}}
 .testbar{position:relative;background:#C3993C;color:#fff;text-align:center;font-size:12.5px;font-weight:600;padding:5px}
 /* Fortschritt */
 .bar{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--tint2);
@@ -167,13 +184,26 @@ footer{padding:20px 56px 30px;font-size:12px;color:var(--muted);border-top:1px s
   table{font-size:12.5px}
 }
 @media print{
-  body{background:#fff}.sheet{box-shadow:none}.bar,.actions,.note{display:none}
+  body{background:#fff}.sheet{box-shadow:none}.bar,.actions,.note,.ok-ov,.sentbar a{display:none}
   .q,.sec,tr{break-inside:avoid}
   .hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
 </head>
 <body>
+<div class="sentbar" id="sentbar" role="status" hidden></div>
+<div class="ok-ov" id="okov" hidden>
+  <div class="ok-box" role="dialog" aria-modal="true" aria-labelledby="oktitle">
+    <svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="42"/><path d="M24 43 L37 56 L61 30"/></svg>
+    <h2 id="oktitle">Thank you – your questionnaire has been submitted successfully!</h2>
+    <p id="oktext">Your answers have been received and safely stored. No further action is needed – you can close this page.</p>
+    <div class="meta" id="okmeta"></div>
+    <div class="actions">
+      <button type="button" id="okprint">Print / save a copy</button>
+      <button type="button" class="primary" id="okclose">Close</button>
+    </div>
+  </div>
+</div>
 <div class="testbar" id="testbar" hidden>TEST MODE – submissions are marked as test and excluded from the evaluation</div>
 <div class="sheet">
   <header>
@@ -428,7 +458,7 @@ async function submit() {
   const note = document.getElementById('sendnote');
   if (first) { note.textContent = 'Some required questions are still missing – they are marked in red.'; first.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (!BACKEND) { note.textContent = 'Online submission is not configured for this copy. Please use “Print / save as PDF” and send the file by e-mail.'; return; }
-  const btn = document.getElementById('send'); btn.disabled = true; note.textContent = 'Sending …';
+  const btn = document.getElementById('send'); btn.disabled = true; note.classList.remove('bad'); note.textContent = 'Sending …';
   try {
     const me = ident();
     const r = await fetch(BACKEND.url + '/rest/v1/rpc/submit_response', { method: 'POST',
@@ -439,19 +469,37 @@ async function submit() {
     document.getElementById('done').style.display = 'block'; note.textContent = '';
     try { localStorage.setItem(STORE + (TEST ? '-test' : '') + '-sent', new Date().toISOString()); } catch (e) {}
     showSent();
+    showOk(j.updated, v.q01);
     btn.textContent = 'Submit again (update)'; btn.disabled = false;
   } catch (e) {
     btn.disabled = false;
-    note.textContent = 'Sending failed – please check your internet connection and try again. Your answers are kept in this browser.';
+    note.classList.add('bad');
+    note.textContent = 'Sending failed – your answers were NOT submitted yet. Please check your internet connection and try again (your answers are kept in this browser). If it still does not work, please use “Print / save as PDF” and send the file to office@mecca-consulting.at.';
+    note.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 }
 
+function showOk(updated, org) {
+  const d = new Date().toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' });
+  document.getElementById('oktitle').textContent = updated ? 'Thank you – your answers have been updated successfully!' : 'Thank you – your questionnaire has been submitted successfully!';
+  document.getElementById('okmeta').innerHTML = `<b>${updated ? 'Updated' : 'Received'}:</b> ${esc(d)}<br><b>Organisation:</b> ${esc(org || '')}`;
+  document.getElementById('okov').hidden = false;
+  document.getElementById('okclose').focus();
+}
+function closeOk() { document.getElementById('okov').hidden = true; }
+document.getElementById('okclose').addEventListener('click', closeOk);
+document.getElementById('okprint').addEventListener('click', () => { closeOk(); window.print(); });
+document.getElementById('okov').addEventListener('click', e => { if (e.target.id === 'okov') closeOk(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOk(); });
 function showSent() {
   let t = null; try { t = localStorage.getItem(STORE + (TEST ? '-test' : '') + '-sent'); } catch (e) {}
   if (!t) return;
   const d = new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   document.getElementById('send').textContent = 'Submit again (update)';
   document.getElementById('sentinfo').textContent = `Already submitted from this browser on ${d}. Submitting again updates your previous answers.`;
+  const sb = document.getElementById('sentbar');
+  sb.innerHTML = `✓ Questionnaire submitted successfully on ${esc(d)} – thank you!<a href="#end">Details</a>`;
+  sb.hidden = false;
 }
 window.addEventListener('beforeprint', () => { document.getElementById('privfull').open = true; });
 if (TEST) document.getElementById('testbar').hidden = false;
